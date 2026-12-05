@@ -162,6 +162,7 @@ type ChainConfig struct {
 	rpcSkip         string
 	monitoring      bool
 	monitoringSince time.Time
+	wsAnnounced     string // last endpoint logged as watched
 	jailedSince     time.Time
 	signedSince     time.Time
 	slash           slashDetails
