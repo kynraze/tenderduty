@@ -80,8 +80,8 @@ func (wsr WsReply) Value() []byte {
 }
 
 // WsRun is our main entrypoint for the websocket listener. In the Run loop it will block, and if it exits force a
-// renegotiation for a new client.
-func (cc *ChainConfig) WsRun() {
+// renegotiation for a new client. It reports a planned reconnect to the same client.
+func (cc *ChainConfig) WsRun() (recycled bool) {
 	ctx, cancel := context.WithCancel(cc.context())
 	client := cc.clientSnapshot()
 	info, _ := cc.validatorState()
@@ -109,7 +109,8 @@ func (cc *ChainConfig) WsRun() {
 		cc.stateMux.RLock()
 		gotBlocks := cc.lastBlockNum != startHeight
 		cc.stateMux.RUnlock()
-		cc.setRpcSkip(client.Remote(), !gotBlocks)
+		// a halted chain sends no blocks; a planned reconnect must not skip its endpoint
+		cc.setRpcSkip(client.Remote(), !gotBlocks && !recycled)
 	}()
 	conn.SetReadLimit(16 << 20)
 	_ = conn.SetCompressionLevel(3)
@@ -226,9 +227,23 @@ func (cc *ChainConfig) WsRun() {
 			return
 		}
 	}
-	l(cc.ChainId, "watching for NewBlock, Vote and NewRound events via", client.Remote())
-	<-ctx.Done()
+	cc.stateMux.Lock()
+	announce := cc.wsAnnounced != client.Remote()
+	cc.wsAnnounced = client.Remote()
+	cc.stateMux.Unlock()
+	if announce {
+		l(cc.ChainId, "watching for NewBlock, Vote and NewRound events via", client.Remote())
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(wsRecycle):
+		recycled = true
+	}
+	return recycled
 }
+
+// wsRecycle reconnects the event websocket; CometBFT frees a subscription's memory only when it closes.
+var wsRecycle = 30 * time.Minute
 
 // heightReset is how far a finalized block can be below the last one before we assume the chain was restarted at a
 // lower height (testnet reset, genesis restart) instead of an endpoint that is a few blocks behind.

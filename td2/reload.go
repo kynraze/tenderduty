@@ -156,7 +156,8 @@ func (c *Config) startChain(name string, cc *ChainConfig) {
 				}
 				info, _ := cc.validatorState()
 				if len(info.Conspub) == 20 && info.Valcons != "" {
-					cc.WsRun()
+					for cc.WsRun() {
+					}
 				}
 			}
 			if !waitContext(cc.context(), 5*time.Second) {
